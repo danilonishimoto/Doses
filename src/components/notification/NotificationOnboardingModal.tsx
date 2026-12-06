@@ -228,41 +228,25 @@ export const NotificationOnboardingModal: React.FC<NotificationOnboardingModalPr
                 />
               </svg>
             </div>
-            <div>
-              <span
-                style={{
-                  display: 'inline-block',
-                  fontSize: 12,
-                  fontWeight: 700,
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.05em',
-                  color: '#4E6D93',
-                  marginBottom: 2,
-                  fontFamily: 'var(--font-heading)',
-                }}
-              >
-                Lembretes & Avisos
-              </span>
-              <h2
-                id="notif-onboarding-title"
-                style={{
-                  margin: 0,
-                  fontSize: 19,
-                  fontWeight: 700,
-                  color: '#000203',
-                  fontFamily: 'var(--font-heading)',
-                  lineHeight: 1.25,
-                }}
-              >
-                {status === 'success'
-                  ? 'Notificações Ativadas!'
-                  : status === 'permission_denied'
-                  ? 'Permissão Bloqueada'
-                  : status === 'ios_install_needed'
-                  ? 'Notificações no iPhone'
-                  : 'Não perca nenhum horário!'}
-              </h2>
-            </div>
+            <h2
+              id="notif-onboarding-title"
+              style={{
+                margin: 0,
+                fontSize: 20,
+                fontWeight: 700,
+                color: '#000203',
+                fontFamily: 'var(--font-heading)',
+                lineHeight: 1.25,
+              }}
+            >
+              {status === 'success'
+                ? 'Notificações ativadas!'
+                : status === 'permission_denied'
+                ? 'Notificações bloqueadas'
+                : status === 'ios_install_needed'
+                ? 'Ative as notificações no iPhone'
+                : 'Ative as notificações'}
+            </h2>
           </div>
 
           <button
@@ -315,13 +299,13 @@ export const NotificationOnboardingModal: React.FC<NotificationOnboardingModalPr
                 gap: 12,
               }}
             >
-              <span style={{ fontSize: 24, lineHeight: 1 }}>🎉</span>
+              <span style={{ fontSize: 22, lineHeight: 1 }}>✓</span>
               <div>
-                <p style={{ fontWeight: 600, color: '#166534', margin: 0 }}>
+                <p style={{ fontWeight: 600, color: '#166534', margin: 0, fontSize: 15 }}>
                   Tudo pronto!
                 </p>
-                <p style={{ color: '#15803D', margin: '4px 0 0 0', fontSize: 13 }}>
-                  Você receberá lembretes diretamente no seu dispositivo nos horários programados para cada medicamento.
+                <p style={{ color: '#15803D', margin: '4px 0 0 0', fontSize: 14 }}>
+                  Você receberá lembretes nos horários dos seus medicamentos.
                 </p>
               </div>
             </div>
@@ -336,17 +320,14 @@ export const NotificationOnboardingModal: React.FC<NotificationOnboardingModalPr
                 padding: '16px',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: 8,
+                gap: 6,
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span style={{ fontSize: 20 }}>⚠️</span>
-                <span style={{ fontWeight: 600, color: '#9F1239' }}>
-                  Notificações desativadas no navegador
-                </span>
-              </div>
-              <p style={{ margin: 0, fontSize: 13, color: '#881337' }}>
-                Para receber avisos dos medicamentos, acesse as configurações do seu navegador ou clique no cadeado ao lado do endereço e autorize as notificações para o Doses.
+              <span style={{ fontWeight: 600, color: '#9F1239', fontSize: 15 }}>
+                As notificações estão desativadas
+              </span>
+              <p style={{ margin: 0, fontSize: 14, color: '#881337' }}>
+                Para receber seus lembretes, permita as notificações nas configurações do seu navegador.
               </p>
             </div>
           )}
@@ -359,26 +340,23 @@ export const NotificationOnboardingModal: React.FC<NotificationOnboardingModalPr
                 borderRadius: 16,
                 padding: '14px 16px',
                 display: 'flex',
-                alignItems: 'flex-start',
-                gap: 10,
+                flexDirection: 'column',
+                gap: 4,
               }}
             >
-              <span style={{ fontSize: 18 }}>⚠️</span>
-              <div>
-                <p style={{ margin: 0, fontWeight: 600, color: '#991B1B', fontSize: 13 }}>
-                  Falha no registro da notificação
-                </p>
-                <p style={{ margin: '4px 0 0 0', fontSize: 13, color: '#B91C1C' }}>
-                  {errorMessage || 'Ocorreu uma falha ao comunicar com o servidor. Você pode tentar novamente agora.'}
-                </p>
-              </div>
+              <p style={{ margin: 0, fontWeight: 600, color: '#991B1B', fontSize: 14 }}>
+                Não foi possível ativar agora
+              </p>
+              <p style={{ margin: 0, fontSize: 14, color: '#B91C1C' }}>
+                {errorMessage || 'Tente novamente em alguns instantes.'}
+              </p>
             </div>
           )}
 
           {status === 'ios_install_needed' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              <p style={{ margin: 0, color: '#475569' }}>
-                No iPhone, o Safari exige que o aplicativo seja adicionado à Tela de Início para poder enviar notificações push:
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <p style={{ margin: 0, color: '#334155', fontSize: 15 }}>
+                Para receber lembretes no iPhone, adicione o Doses à sua Tela de Início:
               </p>
               <div
                 style={{
@@ -409,8 +387,8 @@ export const NotificationOnboardingModal: React.FC<NotificationOnboardingModalPr
                   >
                     1
                   </span>
-                  <span style={{ fontSize: 13 }}>
-                    Toque no botão <strong>Compartilhar</strong> na barra inferior do Safari.
+                  <span style={{ fontSize: 14 }}>
+                    Toque em <strong>Compartilhar</strong> na barra abaixo.
                   </span>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -431,8 +409,8 @@ export const NotificationOnboardingModal: React.FC<NotificationOnboardingModalPr
                   >
                     2
                   </span>
-                  <span style={{ fontSize: 13 }}>
-                    Selecione <strong>Adicionar à Tela de Início</strong>.
+                  <span style={{ fontSize: 14 }}>
+                    Escolha <strong>Adicionar à Tela de Início</strong>.
                   </span>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -453,8 +431,8 @@ export const NotificationOnboardingModal: React.FC<NotificationOnboardingModalPr
                   >
                     3
                   </span>
-                  <span style={{ fontSize: 13 }}>
-                    Abra o Doses pelo novo ícone para ativar seus lembretes!
+                  <span style={{ fontSize: 14 }}>
+                    Abra o Doses pelo novo ícone.
                   </span>
                 </div>
               </div>
@@ -462,83 +440,9 @@ export const NotificationOnboardingModal: React.FC<NotificationOnboardingModalPr
           )}
 
           {(status === 'idle' || status === 'requesting' || status === 'registration_error') && (
-            <>
-              <p style={{ margin: 0, color: '#334155', fontSize: 15 }}>
-                Com as notificações ativadas, o Doses avisa você quando chegar a hora de administrar seus medicamentos, mesmo com o app fechado.
-              </p>
-
-              <div
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 12,
-                  backgroundColor: '#F8FAFC',
-                  borderRadius: 16,
-                  padding: '16px',
-                  border: '1px solid #E2E8F0',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
-                  <span style={{ fontSize: 20, lineHeight: 1 }}>⏰</span>
-                  <div>
-                    <h4
-                      style={{
-                        margin: 0,
-                        fontSize: 14,
-                        fontWeight: 600,
-                        color: '#000203',
-                        fontFamily: 'var(--font-heading)',
-                      }}
-                    >
-                      Lembretes pontuais
-                    </h4>
-                    <p style={{ margin: '2px 0 0 0', fontSize: 13, color: '#64748B' }}>
-                      Alertas automáticos para cada dose programada.
-                    </p>
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
-                  <span style={{ fontSize: 20, lineHeight: 1 }}>📋</span>
-                  <div>
-                    <h4
-                      style={{
-                        margin: 0,
-                        fontSize: 14,
-                        fontWeight: 600,
-                        color: '#000203',
-                        fontFamily: 'var(--font-heading)',
-                      }}
-                    >
-                      Tranquilidade na rotina
-                    </h4>
-                    <p style={{ margin: '2px 0 0 0', fontSize: 13, color: '#64748B' }}>
-                      Não dependa de alarmes manuais para acompanhar seu tratamento.
-                    </p>
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
-                  <span style={{ fontSize: 20, lineHeight: 1 }}>👥</span>
-                  <div>
-                    <h4
-                      style={{
-                        margin: 0,
-                        fontSize: 14,
-                        fontWeight: 600,
-                        color: '#000203',
-                        fontFamily: 'var(--font-heading)',
-                      }}
-                    >
-                      Cuidado da família
-                    </h4>
-                    <p style={{ margin: '2px 0 0 0', fontSize: 13, color: '#64748B' }}>
-                      Avisos claros indicando qual perfil deve tomar o medicamento.
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </>
+            <p style={{ margin: 0, color: '#334155', fontSize: 16, lineHeight: 1.55 }}>
+              Receba lembretes dos seus medicamentos e não se esqueça de nenhum horário.
+            </p>
           )}
         </div>
 
@@ -620,7 +524,7 @@ export const NotificationOnboardingModal: React.FC<NotificationOnboardingModalPr
                 touchAction: 'manipulation',
               }}
             >
-              Entendi, vou adicionar à tela
+              Entendi
             </button>
           ) : (
             <>
@@ -649,7 +553,7 @@ export const NotificationOnboardingModal: React.FC<NotificationOnboardingModalPr
                 }}
               >
                 {status === 'requesting'
-                  ? 'Ativando notificações...'
+                  ? 'Ativando...'
                   : status === 'registration_error'
                   ? 'Tentar novamente'
                   : 'Ativar notificações'}

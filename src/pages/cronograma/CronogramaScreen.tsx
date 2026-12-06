@@ -52,8 +52,8 @@ export function CronogramaScreen() {
   // Data selecionada pelo usuário (padrão inicial: hoje)
   const [selectedDate, setSelectedDate] = useState(todayDate);
 
-  // Modo de visualização: 'month' (padrão Figma) ou 'week'
-  const [viewMode, setViewMode] = useState<CalendarViewMode>('month');
+  // Modo de visualização: 'week' (padrão) ou 'month'
+  const [viewMode, setViewMode] = useState<CalendarViewMode>('week');
 
   const selectedDateKey = useMemo(() => formatDateToDateKey(selectedDate), [selectedDate]);
 

@@ -9,6 +9,7 @@ import { migration as migration007 } from './migrations/007_temporal_configurati
 import { migration as migration008 } from './migrations/008_occurrence_dispatches_tracking.js';
 import { migration as migration009 } from './migrations/009_create_prescriptions.js';
 import { migration as migration010 } from './migrations/010_add_profile_clinical_fields.js';
+import { migration as migration011 } from './migrations/011_dose_reminder_stages.js';
 
 export interface Migration {
   version: string;
@@ -28,6 +29,7 @@ export const ALL_MIGRATIONS: Migration[] = [
   migration008,
   migration009,
   migration010,
+  migration011,
 ];
 
 export function runVersionedMigrations(db: Database.Database): { applied: string[]; skipped: string[] } {

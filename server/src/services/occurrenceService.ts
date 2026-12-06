@@ -150,11 +150,14 @@ export class OccurrenceService {
         )
       `).run(confId, occurrenceId, profileId, accountId, timestamp);
 
-      // 2. Atualiza status da ocorrência para CONFIRMED
+      // 2. Atualiza status da ocorrência para CONFIRMED e cancela qualquer lembrete futuro
       this.db.prepare(`
         UPDATE dose_occurrences
         SET status = 'CONFIRMED',
             confirmed_at = ?,
+            next_reminder_at_utc = NULL,
+            lease_until = NULL,
+            lease_token = NULL,
             updated_at = datetime('now')
         WHERE id = ? AND profile_id = ? AND account_id = ?
       `).run(timestamp, occurrenceId, profileId, accountId);

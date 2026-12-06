@@ -5,7 +5,6 @@ import { UserProfileSelectorRow } from '../../components/user/UserProfileSelecto
 import { UserPhysicalDataCard } from '../../components/user/UserPhysicalDataCard';
 import { UserMedicalConditionsCard } from '../../components/user/UserMedicalConditionsCard';
 import { UserAllergiesCard } from '../../components/user/UserAllergiesCard';
-import { UserNotificationsCard } from '../../components/user/UserNotificationsCard';
 import { LogOutIcon } from '../../assets/icons';
 import type { Profile } from '../../types';
 
@@ -258,9 +257,6 @@ export function UsuariosScreen() {
               allergiesText={displayedProfile.allergies || 'Não informadas.'}
               onSave={handleSaveAllergies}
             />
-
-            {/* Card 1: Notificações Web Push */}
-            <UserNotificationsCard />
             
             {/* Ação de Sair da Sessão */}
             <div style={{ marginTop: 8 }}>

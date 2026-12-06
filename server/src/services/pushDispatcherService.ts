@@ -7,6 +7,15 @@ import { SubscriptionService } from './subscriptionService.js';
 
 export const DEFAULT_LEASE_DURATION_MS = 30_000; // 30 segundos de exclusividade por lease
 export const DEFAULT_MAX_RETRIES = 3;
+// Estágios de notificação: 0 = inicial (0min), 1 = +5min, 2 = +15min, 3 = +30min, 4 = +60min
+export const REMINDER_OFFSETS_MINUTES = [0, 5, 15, 30, 60] as const;
+
+export function getReminderDueAtUtc(scheduledAtUtc: number, stage: number): number | null {
+  if (stage < 0 || stage >= REMINDER_OFFSETS_MINUTES.length) {
+    return null;
+  }
+  return scheduledAtUtc + REMINDER_OFFSETS_MINUTES[stage]! * 60_000;
+}
 
 export interface PushDispatcherOptions {
   db?: Database.Database;
@@ -27,6 +36,8 @@ export interface EligibleOccurrenceRow {
   temporal_version: number;
   status: string;
   retry_count: number;
+  reminder_stage: number;
+  next_reminder_at_utc: number | null;
 }
 
 export interface OccurrenceDispatchResult {
@@ -35,6 +46,8 @@ export interface OccurrenceDispatchResult {
   skipped?: boolean;
   reason?: string;
   status?: string;
+  reminderStage?: number;
+  nextReminderAtUtc?: number | null;
   sentCount: number;
   failedCount: number;
   expiredCount: number;
@@ -79,22 +92,40 @@ export class PushDispatcherService {
     const nowUtcMs = options?.nowUtcMs ?? Date.now();
     const limit = options?.limit ?? 50;
 
-    // 1. Busca ocorrências elegíveis com scheduled_at_utc <= nowUtcMs
+    // 1. Busca ocorrências elegíveis:
+    // - Estágio 0 (inicial): scheduled_at_utc <= nowUtcMs e status SCHEDULED / DISPATCH_FAILED / DISPATCHING expirado
+    // - Estágios 1..4 (reforços +5/+15/+30/+60min): next_reminder_at_utc <= nowUtcMs e status DISPATCHED / DISPATCH_FAILED / DISPATCHING expirado
     const eligibleRows = this.db
       .prepare(`
         SELECT 
           id, medication_time_id, profile_id, account_id,
           scheduled_date, scheduled_time, scheduled_at_utc,
-          schedule_version, temporal_version, status, retry_count
+          schedule_version, temporal_version, status, retry_count,
+          reminder_stage, next_reminder_at_utc
         FROM dose_occurrences
-        WHERE scheduled_at_utc <= :nowUtcMs
-          AND retry_count < :maxRetries
+        WHERE retry_count < :maxRetries
           AND (
-            status = 'SCHEDULED'
-            OR (status = 'DISPATCHING' AND lease_until < :nowUtcMs)
-            OR status = 'DISPATCH_FAILED'
+            (
+              reminder_stage = 0
+              AND scheduled_at_utc <= :nowUtcMs
+              AND (
+                status = 'SCHEDULED'
+                OR (status = 'DISPATCHING' AND lease_until < :nowUtcMs)
+                OR status = 'DISPATCH_FAILED'
+              )
+            )
+            OR (
+              reminder_stage BETWEEN 1 AND 4
+              AND next_reminder_at_utc IS NOT NULL
+              AND next_reminder_at_utc <= :nowUtcMs
+              AND (
+                status = 'DISPATCHED'
+                OR (status = 'DISPATCHING' AND lease_until < :nowUtcMs)
+                OR status = 'DISPATCH_FAILED'
+              )
+            )
           )
-        ORDER BY scheduled_at_utc ASC
+        ORDER BY COALESCE(next_reminder_at_utc, scheduled_at_utc) ASC
         LIMIT :limit
       `)
       .all({ nowUtcMs, maxRetries: this.maxRetries, limit }) as EligibleOccurrenceRow[];
@@ -162,7 +193,8 @@ export class PushDispatcherService {
         .prepare(`
           SELECT id, medication_time_id, profile_id, account_id,
                  scheduled_date, scheduled_time, scheduled_at_utc,
-                 schedule_version, temporal_version, status, retry_count
+                 schedule_version, temporal_version, status, retry_count,
+                 reminder_stage, next_reminder_at_utc
           FROM dose_occurrences
           WHERE id = ?
         `)
@@ -172,9 +204,49 @@ export class PushDispatcherService {
         return { acquired: false, skipped: true, reason: 'OCCURRENCE_NOT_FOUND' };
       }
 
+      if (target.status === 'CONFIRMED') {
+        return { acquired: false, skipped: true, reason: 'OCCURRENCE_ALREADY_CONFIRMED' };
+      }
+
+      if (target.status === 'CANCELLED' || target.status === 'MISSED') {
+        return { acquired: false, skipped: true, reason: 'LEASE_ACQUISITION_FAILED' };
+      }
+
+      const currentStage = target.reminder_stage ?? 0;
+      if (currentStage >= REMINDER_OFFSETS_MINUTES.length) {
+        return { acquired: false, skipped: true, reason: 'ALL_REMINDERS_COMPLETED' };
+      }
+
+      // Se a ocorrência já foi despachada no estágio anterior, só é elegível para lembrete
+      // se o horário do próximo lembrete já tiver chegado.
+      if (target.status === 'DISPATCHED') {
+        if (
+          currentStage === 0 ||
+          target.next_reminder_at_utc === null ||
+          target.next_reminder_at_utc > nowUtcMs
+        ) {
+          return { acquired: false, skipped: true, reason: 'REMINDER_NOT_DUE_YET' };
+        }
+      }
+
+      // Em caso de atraso do scheduler ou reinicialização do servidor em lembretes (status DISPATCHED),
+      // avança para o estágio mais recente já vencido para não disparar múltiplos lembretes em rajada.
+      let effectiveStage = currentStage;
+      if (target.status === 'DISPATCHED' && currentStage >= 1) {
+        for (let s = currentStage + 1; s < REMINDER_OFFSETS_MINUTES.length; s++) {
+          const dueAt = getReminderDueAtUtc(target.scheduled_at_utc, s);
+          if (dueAt !== null && dueAt <= nowUtcMs) {
+            effectiveStage = s;
+          } else {
+            break;
+          }
+        }
+      }
+
       // 1.2 Regra de Deduplicação Lógica (Seção 2.3):
-      // Verifica se já existe uma ocorrência para o mesmo slot civil (medication_time_id + scheduled_date + scheduled_time)
-      // que já tenha sido DISPATCHED ou CONFIRMED (seja de versão de agendamento ou temporal anterior/posterior)
+      // Para o estágio inicial (0), cancela se outra versão do mesmo slot civil já foi DISPATCHED ou CONFIRMED.
+      // Para lembretes (1..4), cancela se outra versão do mesmo slot civil já foi CONFIRMED.
+      const dupStatusFilter = effectiveStage === 0 ? "('DISPATCHED', 'CONFIRMED')" : "('CONFIRMED')";
       const completedDup = this.db
         .prepare(`
           SELECT id, status, schedule_version, temporal_version
@@ -183,7 +255,7 @@ export class PushDispatcherService {
             AND scheduled_date = :scheduledDate
             AND scheduled_time = :scheduledTime
             AND id != :occurrenceId
-            AND status IN ('DISPATCHED', 'CONFIRMED')
+            AND status IN ${dupStatusFilter}
           LIMIT 1
         `)
         .get({
@@ -200,10 +272,11 @@ export class PushDispatcherService {
           .prepare(`
             UPDATE dose_occurrences
             SET status = 'CANCELLED',
+                next_reminder_at_utc = NULL,
                 last_error = 'SUPERSEDED_SLOT_ALREADY_' || :dupStatus,
                 updated_at = datetime('now')
             WHERE id = :occurrenceId
-              AND status IN ('SCHEDULED', 'DISPATCH_FAILED')
+              AND status IN ('SCHEDULED', 'DISPATCH_FAILED', 'DISPATCHED')
           `)
           .run({ occurrenceId: target.id, dupStatus: completedDup.status });
 
@@ -242,19 +315,21 @@ export class PushDispatcherService {
         };
       }
 
-      // 1.4 Adquire o lease atômico com incremento de retry_count
+      // 1.4 Adquire o lease atômico com incremento de retry_count e registro do estágio efetivo
       const acquireResult = this.db
         .prepare(`
           UPDATE dose_occurrences
           SET status = 'DISPATCHING',
               lease_until = :leaseUntil,
               lease_token = :leaseToken,
+              reminder_stage = :effectiveStage,
               retry_count = retry_count + 1,
               updated_at = datetime('now')
           WHERE id = :occurrenceId
             AND retry_count < :maxRetries
             AND (
               status = 'SCHEDULED'
+              OR status = 'DISPATCHED'
               OR (status = 'DISPATCHING' AND lease_until < :nowUtcMs)
               OR status = 'DISPATCH_FAILED'
             )
@@ -263,12 +338,13 @@ export class PushDispatcherService {
           occurrenceId: target.id,
           leaseUntil,
           leaseToken,
+          effectiveStage,
           maxRetries: this.maxRetries,
           nowUtcMs,
         });
 
       if (acquireResult.changes === 1) {
-        return { acquired: true, skipped: false, target, leaseToken };
+        return { acquired: true, skipped: false, target, leaseToken, effectiveStage };
       }
 
       return { acquired: false, skipped: true, reason: 'LEASE_ACQUISITION_FAILED' };
@@ -288,6 +364,11 @@ export class PushDispatcherService {
         devicesAttempted: 0,
       };
     }
+
+    const effectiveStage = acquisition.effectiveStage!;
+    const scheduledAtUtc = acquisition.target!.scheduled_at_utc;
+    const nextStage = effectiveStage + 1;
+    const nextReminderAtUtc = getReminderDueAtUtc(scheduledAtUtc, nextStage);
 
     // --------------------------------------------------------------------------
     // 2. BUSCA DE DADOS CLÍNICOS E SUBSCRIPTIONS ATIVAS DA CONTA
@@ -341,7 +422,10 @@ export class PushDispatcherService {
         .prepare(`
           UPDATE dose_occurrences
           SET status = 'DISPATCHED',
-              dispatched_at = datetime('now'),
+              dispatched_at = COALESCE(dispatched_at, datetime('now')),
+              reminder_stage = :nextStage,
+              next_reminder_at_utc = :nextReminderAtUtc,
+              retry_count = 0,
               lease_until = NULL,
               last_error = 'NO_ACTIVE_SUBSCRIPTIONS',
               updated_at = datetime('now')
@@ -349,12 +433,14 @@ export class PushDispatcherService {
             AND lease_token = :leaseToken
             AND status = 'DISPATCHING'
         `)
-        .run({ occurrenceId, leaseToken });
+        .run({ occurrenceId, leaseToken, nextStage, nextReminderAtUtc });
 
       return {
         occurrenceId,
         success: true,
         status: 'DISPATCHED',
+        reminderStage: effectiveStage,
+        nextReminderAtUtc,
         reason: 'NO_ACTIVE_SUBSCRIPTIONS',
         sentCount: 0,
         failedCount: 0,
@@ -367,13 +453,13 @@ export class PushDispatcherService {
     // --------------------------------------------------------------------------
     // 3. ENVIO INDIVIDUALIZADO POR DISPOSITIVO (COM RESGUARDO CONTRA RE-ENVIOS)
     // --------------------------------------------------------------------------
-    // Dispositivos que já tiveram sucesso registrado nesta ocorrência (em tentativa prévia)
+    // Dispositivos que já tiveram sucesso registrado neste estágio da ocorrência (em tentativa prévia)
     const alreadySentRows = this.db
       .prepare(`
         SELECT subscription_id FROM dose_occurrence_dispatches
-        WHERE occurrence_id = ? AND status = 'SENT'
+        WHERE occurrence_id = ? AND reminder_stage = ? AND status = 'SENT'
       `)
-      .all(occurrenceId) as { subscription_id: string }[];
+      .all(occurrenceId, effectiveStage) as { subscription_id: string }[];
     const alreadySentSet = new Set(alreadySentRows.map((r) => r.subscription_id));
 
     const pendingSubs = activeSubs.filter((s) => !alreadySentSet.has(s.id));
@@ -394,6 +480,7 @@ export class PushDispatcherService {
         medicationName: occurrenceData.medication_name || 'Medicamento',
         dosage: occurrenceData.dosage || '',
         hideMedicationNames: sub.hide_medication_names,
+        reminderStage: effectiveStage,
       });
 
       const pushPayload = JSON.stringify({
@@ -430,6 +517,7 @@ export class PushDispatcherService {
           subscriptionId: sub.id,
           accountId: occurrenceData.account_id,
           deviceName: sub.device_name,
+          reminderStage: effectiveStage,
           status: 'SENT',
           statusCode,
         });
@@ -445,6 +533,7 @@ export class PushDispatcherService {
           subscriptionId: sub.id,
           accountId: occurrenceData.account_id,
           deviceName: sub.device_name,
+          reminderStage: effectiveStage,
           status: 'FAILED',
           statusCode,
           errorMessage,
@@ -501,7 +590,14 @@ export class PushDispatcherService {
       .prepare(`
         UPDATE dose_occurrences
         SET status = :finalStatus,
-            dispatched_at = CASE WHEN :finalStatus = 'DISPATCHED' THEN datetime('now') ELSE dispatched_at END,
+            dispatched_at = CASE WHEN :finalStatus = 'DISPATCHED' AND dispatched_at IS NULL THEN datetime('now') ELSE dispatched_at END,
+            reminder_stage = CASE WHEN :finalStatus = 'DISPATCHED' THEN :nextStage ELSE reminder_stage END,
+            next_reminder_at_utc = CASE
+              WHEN :finalStatus = 'DISPATCHED' THEN :nextReminderAtUtc
+              WHEN :finalStatus = 'MISSED' THEN NULL
+              ELSE next_reminder_at_utc
+            END,
+            retry_count = CASE WHEN :finalStatus = 'DISPATCHED' THEN 0 ELSE retry_count END,
             lease_until = NULL,
             last_error = :finalError,
             updated_at = datetime('now')
@@ -514,6 +610,8 @@ export class PushDispatcherService {
         leaseToken,
         finalStatus,
         finalError,
+        nextStage,
+        nextReminderAtUtc,
       });
 
     const isLeaseOwner = finalizeResult.changes === 1;
@@ -522,6 +620,8 @@ export class PushDispatcherService {
       occurrenceId,
       success: isLeaseOwner && finalStatus === 'DISPATCHED',
       status: finalStatus,
+      reminderStage: effectiveStage,
+      nextReminderAtUtc: finalStatus === 'DISPATCHED' ? nextReminderAtUtc : null,
       sentCount: newlySentCount,
       failedCount,
       expiredCount,
@@ -536,6 +636,7 @@ export class PushDispatcherService {
     subscriptionId: string;
     accountId: string;
     deviceName: string;
+    reminderStage: number;
     status: 'SENT' | 'FAILED';
     statusCode?: number;
     errorMessage?: string;
@@ -545,14 +646,14 @@ export class PushDispatcherService {
       .prepare(`
         INSERT INTO dose_occurrence_dispatches (
           id, occurrence_id, subscription_id, account_id, device_name,
-          status, status_code, error_message, sent_at, updated_at
+          reminder_stage, status, status_code, error_message, sent_at, updated_at
         ) VALUES (
-          :id, :occurrenceId, :subscriptionId, :accountId, :deviceName,
-          :status, :statusCode, :errorMessage,
+          :id, :occurrenceId, :subscriptionId, :account_id_val, :deviceName,
+          :reminderStage, :status, :statusCode, :errorMessage,
           CASE WHEN :status = 'SENT' THEN datetime('now') ELSE NULL END,
           datetime('now')
         )
-        ON CONFLICT(occurrence_id, subscription_id) DO UPDATE SET
+        ON CONFLICT(occurrence_id, subscription_id, reminder_stage) DO UPDATE SET
           status = excluded.status,
           status_code = excluded.status_code,
           error_message = excluded.error_message,
@@ -564,8 +665,9 @@ export class PushDispatcherService {
         id: dispatchId,
         occurrenceId: data.occurrenceId,
         subscriptionId: data.subscriptionId,
-        accountId: data.accountId,
+        account_id_val: data.accountId,
         deviceName: data.deviceName || '',
+        reminderStage: data.reminderStage,
         status: data.status,
         statusCode: data.statusCode || null,
         errorMessage: data.errorMessage || null,

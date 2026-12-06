@@ -6,6 +6,7 @@ export interface NotificationPayloadInput {
   medicationName: string;
   dosage?: string;
   hideMedicationNames?: boolean | number | string | null | undefined;
+  reminderStage?: number;
 }
 
 export interface NotificationPayload {
@@ -44,10 +45,11 @@ export function buildNotificationPayload(input: NotificationPayloadInput): Notif
   const scheduledTime = (input.scheduledTime || '').trim();
   const occurrenceId = (input.occurrenceId || '').trim();
   const profileId = (input.profileId || '').trim();
+  const reminderStage = input.reminderStage ?? 0;
 
   if (hide) {
     return {
-      title: 'Lembrete de Medicamento',
+      title: reminderStage > 0 ? 'Lembrete de Medicamento (Pendente)' : 'Lembrete de Medicamento',
       body: `Está na hora de um medicamento do ${cleanProfileName}`,
       data: {
         occurrenceId,
@@ -64,8 +66,10 @@ export function buildNotificationPayload(input: NotificationPayloadInput): Notif
     ? `Está na hora do medicamento ${cleanMedicationName}${dosageSuffix} do ${cleanProfileName}`
     : `Está na hora de um medicamento do ${cleanProfileName}`;
 
+  const baseTitle = cleanMedicationName ? `Lembrete: ${cleanMedicationName}` : 'Lembrete de Medicamento';
+
   const payload: NotificationPayload = {
-    title: cleanMedicationName ? `Lembrete: ${cleanMedicationName}` : 'Lembrete de Medicamento',
+    title: reminderStage > 0 ? `${baseTitle} (Lembrete)` : baseTitle,
     body: bodyText,
     data: {
       occurrenceId,
